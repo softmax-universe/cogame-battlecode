@@ -75,7 +75,7 @@ published image because their pinned revisions have no license files.
 ## Ordinary doctrine players
 
 Prompt players use `COWORLD_LLM_ENDPOINT` for hosted inference and select
-`COWORLD_LLM_MODEL` (default `anthropic/claude-haiku-4.5`). Each player
+`COWORLD_LLM_MODEL` (default `anthropic/claude-haiku-5.5`). Each player
 attributes requests to its own seat. The game receives no provider credentials.
 
 Both champions use the same ordinary private observation and complete sheet
