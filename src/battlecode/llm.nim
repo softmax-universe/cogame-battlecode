@@ -131,18 +131,28 @@ proc newLlmClient*(config: GameConfig, slot: int): LlmClient =
     echo "battlecode llm: no credentials — the LLM provider is unavailable; ",
       "every seat is falling back to the scripted doctrine"
 
+proc usesJsonPrefill*(client: LlmClient): bool =
+  ## Claude 4.6 and later models (Haiku 5.5 included) reject a prefilled final
+  ## assistant turn with a 400 `invalid_request_error`, so the `{` prefill is
+  ## only sent to the 4.5-era models that accept it: every Bedrock candidate
+  ## and any model id naming 4.5. Newer models get the user turn alone and
+  ## the fence-tolerant `parseReply` finds the object in the reply.
+  client.transport == ltBedrock or "4-5" in client.model or
+    "4.5" in client.model
+
 proc requestFor*(
   client: LlmClient, system, user: string
 ): tuple[url: string, headers: HttpHeaders, body: string] =
-  ## One Messages-API request. The assistant turn is PREFILLED with `{` and
-  ## the prefix re-attached before parsing (the procgen 0.1.2 scar).
+  ## One Messages-API request. On models that accept it (`usesJsonPrefill`)
+  ## the assistant turn is PREFILLED with `{` and the prefix re-attached
+  ## before parsing (the procgen 0.1.2 scar).
+  var messages = %*[{"role": "user", "content": user}]
+  if client.usesJsonPrefill():
+    messages.add(%*{"role": "assistant", "content": "{"})
   var body = %*{
     "max_tokens": client.maxOutputTokens,
     "system": system,
-    "messages": [
-      {"role": "user", "content": user},
-      {"role": "assistant", "content": "{"}
-    ]
+    "messages": messages
   }
   var headers: HttpHeaders
   headers["content-type"] = "application/json"
@@ -201,8 +211,10 @@ proc textOf*(
   for contentBlock in payload["content"]:
     if contentBlock{"type"}.getStr() == "text":
       result.add(contentBlock{"text"}.getStr())
-  ## Re-attach the prefill so the reply is a whole JSON object again.
-  if result.len > 0 and not result.strip().startsWith("{"):
+  ## Re-attach the prefill (when one was sent) so the reply is a whole JSON
+  ## object again.
+  if client.usesJsonPrefill() and result.len > 0 and
+      not result.strip().startsWith("{"):
     result = "{" & result
   if payload{"stop_reason"}.getStr() == "max_tokens" and '{' notin result:
     raise newException(LlmError, "reply cut off at max_tokens before any " &
